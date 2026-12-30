@@ -1,20 +1,38 @@
+
 import { Navigate } from "react-router-dom";
 
-function ProtectedRoute({children, allowedRole}){
+function ProtectedRoute({ children, allowedRole }) {
+  const token =
+    localStorage.getItem("token") ||
+    sessionStorage.getItem("token");
 
-    const token = localStorage.getItem("token");
-    const user = JSON.parse(localStorage.getItem("user") || "null");
+  const userData =
+    localStorage.getItem("user") ||
+    sessionStorage.getItem("user");
 
-    //check whether the user is logged in
-    if(!token || !user){
-        return <Navigate to="/login" replace />
-    }
+  let user = null;
 
-    //check whether the user's role is authorized
-    if(user.role !== allowedRole){
-        return <Navigate to= "/login" replace />
-    }
-    return children
+  try {
+    user = userData ? JSON.parse(userData) : null;
+  } catch {
+    user = null;
+  }
+
+  // Check authentication
+  if (!token || !user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  // Support both a single role and multiple allowed roles
+  const allowedRoles = Array.isArray(allowedRole)
+    ? allowedRole
+    : [allowedRole];
+
+  if (!allowedRoles.includes(user.role)) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return children;
 }
 
 export default ProtectedRoute;

@@ -6,6 +6,7 @@ const {createBooking,
         handleEsewaFailure, 
         getMyBookings, 
         getAllBookings, 
+        getBookedPropertyDetails,
         updateAdminBookingStatus,
         getLatePaymentBookings,
         resolveLatePayment,
@@ -30,6 +31,13 @@ router.get(
     authorizeRoles("customer"),
     getMyBookings
 )
+
+router.get(
+  "/:bookingId/property-details",
+  authenticateUser,
+  authorizeRoles("customer"),
+  getBookedPropertyDetails
+);
 
 router.get(
     "/all",

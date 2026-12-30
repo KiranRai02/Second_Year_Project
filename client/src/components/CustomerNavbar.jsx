@@ -1,20 +1,31 @@
 
 import { useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import LogoutButton from "./LogoutButton";
 import "./CustomerNavbar.css";
+import logo from "../assets/logo.png";
 
 function CustomerNavbar() {
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const user = JSON.parse(localStorage.getItem("user") || "null");
+  // Read user from either storage
+  const storedUser =
+    localStorage.getItem("user") ||
+    sessionStorage.getItem("user");
+
+  const user = storedUser ? JSON.parse(storedUser) : null;
 
   const closeMenu = () => setMenuOpen(false);
 
   return (
     <nav className="customer-navbar">
       <Link to="/" className="navbar-logo" onClick={closeMenu}>
-        Prime Estate
+        <img
+          src={logo}
+          alt="Prime Estate Logo"
+          className="navbar-logo-image"
+        />
+        <span>Prime Estate</span>
       </Link>
 
       <button
@@ -46,19 +57,7 @@ function CustomerNavbar() {
           </>
         )}
 
-        {!user && (
-          <>
-            <NavLink to="/login" onClick={closeMenu}>
-              Login
-            </NavLink>
-
-            <NavLink to="/signup" onClick={closeMenu}>
-              Sign Up
-            </NavLink>
-          </>
-        )}
-
-        {user && <LogoutButton />}
+        {user?.role === "customer" && <LogoutButton />}
       </div>
     </nav>
   );

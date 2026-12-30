@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const PropertySchema = new mongoose.Schema(
@@ -30,6 +31,21 @@ const PropertySchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+
+    // Property map coordinates
+    coordinates: {
+      latitude: {
+        type: Number,
+        min: -90,
+        max: 90,
+      },
+      longitude: {
+        type: Number,
+        min: -180,
+        max: 180,
+      },
+    },
+
     area: {
       type: Number,
       required: true,

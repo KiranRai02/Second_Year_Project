@@ -1,56 +1,67 @@
 import { useState } from "react";
-import api from "../api/axios";
-import "./Login.css";
 import { useNavigate, Link } from "react-router-dom";
+import api from "../api/axios";
+import logo from "../assets/logo.png";
+import login from "../assets/login.jpg";
+import "./Login.css";
+
+// Real property photos from Pexels (free to use). For production, download
+// them into src/assets and import them instead of hotlinking.
+const px = (id, w) =>
+  login
+  // `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${w}`;
+
+const HERO_IMAGE = px(1396132, 1600); // modern home lit up at dusk
+
+const CATEGORIES = [
+  { label: "Houses", image: px(106399, 500), alt: "Two-story house with lit windows at dusk" },
+  { label: "Apartments", image: px(13458422, 500), alt: "Apartment building at golden hour" },
+  { label: "Family homes", image: px(209296, 500), alt: "Suburban family home with a large lawn" },
+];
+
+// Where each role goes after login
+const DASHBOARDS = {
+  customer: "/customer-dashboard",
+  seller: "/seller-dashboard",
+  admin: "/admin-dashboard",
+};
 
 function Login() {
-  const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
   const handleLogin = async (e) => {
     e.preventDefault();
-
-    setMessage("");
+    setError("");
     setLoading(true);
 
     try {
-      const response = await api.post("/auth/login", {
-        email,
-        password,
+      const { data } = await api.post("/auth/login", { email, password });
+
+      // Clear old login data, then save the new one
+      ["token", "user"].forEach((key) => {
+        localStorage.removeItem(key);
+        sessionStorage.removeItem(key);
       });
-      console.log("Login Response:", response.data);
 
-      // Save JWT token
-      localStorage.setItem("token", response.data.jwtToken);
-
-      // Save user information
-      localStorage.setItem(
+      const storage = rememberMe ? localStorage : sessionStorage;
+      storage.setItem("token", data.jwtToken);
+      storage.setItem(
         "user",
-        JSON.stringify({
-          name: response.data.name,
-          email: response.data.email,
-          role: response.data.role,
-        }),
+        JSON.stringify({ name: data.name, email: data.email, role: data.role }),
       );
 
-      setMessage(response.data.message);
-
-      //Redirect according to user role
-      const role = response.data.role;
-
-      if (role === "customer") {
-        navigate("/customer-dashboard");
-      } else if (role === "seller") {
-        navigate("/seller-dashboard");
-      } else if (role === "admin") {
-        navigate("/admin-dashboard");
-      }
+      navigate(DASHBOARDS[data.role] || "/");
     } catch (err) {
-      setMessage(err.response?.data?.message || "unable to connect to server");
+      setError(
+        err.response?.data?.message ||
+          "Unable to connect to the server. Please try again.",
+      );
     } finally {
       setLoading(false);
     }
@@ -58,95 +69,104 @@ function Login() {
 
   return (
     <div className="login-page">
-      <div className="login-container">
-        {/* Left side - Login form */}
-        <div className="login-form-section">
-          <Link to="/" className="login-logo">
-            <span>PRIME</span> ESTATE.
-          </Link>
+      {/* Left: property photo */}
+      <aside className="login-hero">
+        <img className="hero-photo" src={HERO_IMAGE} alt="" fetchPriority="high" />
 
-          <div className="login-heading">
-            <h1>Welcome Back!</h1>
-            <p>Login to discover your perfect property.</p>
-          </div>
+        <Link to="/" className="login-logo">
+          <img src={logo} alt="" />
+          <span>Prime Estate</span>
+        </Link>
 
-          <form onSubmit={handleLogin}>
-            <div className="form-group">
-              <label>Email Address</label>
-              <input
-                type="email"
-                placeholder="Enter your email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Password</label>
-
-              <div className="password-wrapper">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  maxLength="100"
-                  required
-                />
-
-                <button
-                  type="button"
-                  className="toggle-password"
-                  onClick={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-            </div>
-
-            <div className="login-options">
-              <label className="remember-me">
-                <input type="checkbox" />
-                Remember me
-              </label>
-
-              <a href="/forgot-password">Forgot password?</a>
-            </div>
-
-            <button type="submit" className="login-button" disabled={loading}>
-              {loading ? "logging in... " : "login"}
-            </button>
-
-            {message && <p className="login-message">{message}</p>}
-          </form>
-
-          <div className="signup-link">
-            Don't have an account?
-            <Link to="/signup"> Sign Up</Link>
-          </div>
-
-          <p className="login-footer">
-            © 2026 Prime Estate. All rights reserved.
+        <div className="login-hero-text">
+          <h2>Find the place that feels like home.</h2>
+          <p>
+            Browse verified homes, apartments and land, and talk to sellers
+            directly.
           </p>
         </div>
 
-        {/* Right side - Property image */}
-        <div className="login-image-section">
-          <div className="image-overlay">
-            <h2>
-              Find a Place
-              <br />
-              You'll Love to Call Home.
-            </h2>
-            <p>
-              Discover exceptional properties and make your dream home a reality
-              with Prime Estate.
+        {/* Property types, each with a real photo */}
+        <ul className="hero-categories">
+          {CATEGORIES.map((c) => (
+            <li key={c.label}>
+              <img src={c.image} alt={c.alt} loading="lazy" />
+              <span>{c.label}</span>
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      {/* Right: form */}
+      <main className="login-panel">
+        <div className="login-box">
+          <h1>Welcome back</h1>
+          <p className="login-subtitle">
+            Log in to see your saved homes and messages.
+          </p>
+
+          <form onSubmit={handleLogin}>
+            <label htmlFor="email">Email address</label>
+            <input
+              id="email"
+              type="email"
+              placeholder="you@example.com"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+
+            <label htmlFor="password">Password</label>
+            <div className="password-wrapper">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                placeholder="Enter your password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                maxLength={100}
+                required
+              />
+              <button
+                type="button"
+                className="show-password"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+
+            <div className="login-options">
+              <label className="remember">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                />
+                Remember me
+              </label>
+              <Link to="/forgot-password">Forgot password?</Link>
+            </div>
+
+            <p className="login-error" role="alert">
+              {error}
             </p>
-            <span>YOUR PROPERTY, OUR PRIORITY.</span>
-          </div>
+
+            <button type="submit" className="login-button" disabled={loading}>
+              {loading ? "Logging in…" : "Log in"}
+            </button>
+          </form>
+
+          <p className="login-switch">
+            New to Prime Estate? <Link to="/signup">Create an account</Link>
+          </p>
         </div>
-      </div>
+
+        <p className="login-footer">© 2026 Prime Estate. All rights reserved.</p>
+      </main>
     </div>
   );
 }

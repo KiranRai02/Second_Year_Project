@@ -1,11 +1,18 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+
 import "./PropertyForm.css";
 import api from "../api/axios";
+import LocationPicker from "../components/LocationPicker";
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const MAX_IMAGES = 10;
+
+const DEFAULT_COORDINATES = {
+  latitude: 26.4525,
+  longitude: 87.2718,
+};
 
 const ALLOWED_IMAGE_TYPES = [
   "image/jpeg",
@@ -31,6 +38,22 @@ const INITIAL_FORM_DATA = {
   bathrooms: "",
 };
 
+function isValidCoordinates(coordinates) {
+  if (!coordinates) return false;
+
+  const latitude = Number(coordinates.latitude);
+  const longitude = Number(coordinates.longitude);
+
+  return (
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    longitude >= -180 &&
+    longitude <= 180
+  );
+}
+
 function PropertyForm() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -39,15 +62,26 @@ function PropertyForm() {
 
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(isEditMode);
+
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState("");
 
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
 
+  // Map coordinates
+  const [coordinates, setCoordinates] = useState(
+    DEFAULT_COORDINATES
+  );
+
+  const [coordinatesConfirmed, setCoordinatesConfirmed] =
+    useState(false);
+
+  // Property images
   const [images, setImages] = useState([]);
   const [existingImages, setExistingImages] = useState([]);
   const [removedImageIds, setRemovedImageIds] = useState([]);
 
+  // Lalpurja
   const [lalpurja, setLalpurja] = useState(null);
   const [existingLalpurja, setExistingLalpurja] = useState(null);
 
@@ -57,7 +91,9 @@ function PropertyForm() {
 
     const fetchProperty = async () => {
       try {
-        const response = await api.get(`/api/properties/${id}`);
+        const response = await api.get(
+          `/api/properties/my-properties/${id}`
+        );
 
         const property =
           response.data.property || response.data;
@@ -75,14 +111,32 @@ function PropertyForm() {
           bathrooms: property.bathrooms ?? "",
         });
 
+        // Load existing coordinates
+        const existingCoordinates = property.coordinates;
+
+        if (isValidCoordinates(existingCoordinates)) {
+          setCoordinates({
+            latitude: Number(existingCoordinates.latitude),
+            longitude: Number(existingCoordinates.longitude),
+          });
+
+          setCoordinatesConfirmed(true);
+        } else {
+          setCoordinates(DEFAULT_COORDINATES);
+          setCoordinatesConfirmed(false);
+        }
+
         setExistingImages(property.images || []);
         setExistingLalpurja(property.lalpurja || null);
+
       } catch (error) {
         setMessage(
           error.response?.data?.message ||
             "Unable to load property details."
         );
+
         setMessageType("error");
+
       } finally {
         setFetching(false);
       }
@@ -91,6 +145,7 @@ function PropertyForm() {
     fetchProperty();
   }, [id, isEditMode]);
 
+  // Handle normal form inputs
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -100,17 +155,33 @@ function PropertyForm() {
     }));
   };
 
-  // Validate new property images
+  // Receive coordinates from LocationPicker
+  const handleCoordinatesChange = (newCoordinates) => {
+    setCoordinates(newCoordinates);
+
+    // Search selection alone does not confirm exact placement.
+    setCoordinatesConfirmed(false);
+  };
+
+  // Confirm exact map placement
+  const handleLocationConfirmation = (confirmed) => {
+    setCoordinatesConfirmed(confirmed);
+  };
+
+  // Validate property images
   const handleImageChange = (e) => {
     const selectedImages = Array.from(e.target.files);
 
-    const remainingExistingImages = existingImages.length;
-
     const totalImages =
-      remainingExistingImages + images.length + selectedImages.length;
+      existingImages.length +
+      images.length +
+      selectedImages.length;
 
     if (totalImages > MAX_IMAGES) {
-      setMessage("You can have a maximum of 10 property images.");
+      setMessage(
+        "You can have a maximum of 10 property images."
+      );
+
       setMessageType("error");
       e.target.value = "";
       return;
@@ -126,29 +197,42 @@ function PropertyForm() {
       setMessage(
         "Images must be JPEG, PNG, or WEBP and each must be 5 MB or smaller."
       );
+
       setMessageType("error");
       e.target.value = "";
       return;
     }
 
-    setImages((prev) => [...prev, ...selectedImages]);
+    setImages((prev) => [
+      ...prev,
+      ...selectedImages,
+    ]);
+
     setMessage("");
     setMessageType("");
+
     e.target.value = "";
   };
 
-  // Remove an existing image
+  // Remove existing image
   const handleRemoveExistingImage = (publicId) => {
-    setRemovedImageIds((prev) => [...prev, publicId]);
+    setRemovedImageIds((prev) => [
+      ...prev,
+      publicId,
+    ]);
 
     setExistingImages((prev) =>
-      prev.filter((image) => image.publicId !== publicId)
+      prev.filter(
+        (image) => image.publicId !== publicId
+      )
     );
   };
 
-  // Remove a newly selected image
+  // Remove newly selected image
   const handleRemoveNewImage = (index) => {
-    setImages((prev) => prev.filter((_, i) => i !== index));
+    setImages((prev) =>
+      prev.filter((_, i) => i !== index)
+    );
   };
 
   // Validate Lalpurja document
@@ -161,7 +245,10 @@ function PropertyForm() {
     }
 
     if (!ALLOWED_DOCUMENT_TYPES.includes(file.type)) {
-      setMessage("Lalpurja must be an image or PDF file.");
+      setMessage(
+        "Lalpurja must be an image or PDF file."
+      );
+
       setMessageType("error");
       e.target.value = "";
       setLalpurja(null);
@@ -169,7 +256,10 @@ function PropertyForm() {
     }
 
     if (file.size > MAX_IMAGE_SIZE) {
-      setMessage("Lalpurja document must not exceed 5 MB.");
+      setMessage(
+        "Lalpurja document must not exceed 5 MB."
+      );
+
       setMessageType("error");
       e.target.value = "";
       setLalpurja(null);
@@ -177,6 +267,7 @@ function PropertyForm() {
     }
 
     setLalpurja(file);
+
     setMessage("");
     setMessageType("");
   };
@@ -190,16 +281,34 @@ function PropertyForm() {
     setMessage("");
     setMessageType("");
 
-    if (!isEditMode && !lalpurja) {
-      setMessage("Please upload your Lalpurja document.");
+    // Require confirmed map coordinates
+    if (!coordinatesConfirmed || !isValidCoordinates(coordinates)) {
+      setMessage(
+        "Please select the property location and confirm its exact position on the map."
+      );
+
       setMessageType("error");
       return;
     }
 
-    const totalImages = existingImages.length + images.length;
+    // Require Lalpurja when creating a property
+    if (!isEditMode && !lalpurja) {
+      setMessage(
+        "Please upload your Lalpurja document."
+      );
+
+      setMessageType("error");
+      return;
+    }
+
+    const totalImages =
+      existingImages.length + images.length;
 
     if (totalImages > MAX_IMAGES) {
-      setMessage("You can have a maximum of 10 property images.");
+      setMessage(
+        "You can have a maximum of 10 property images."
+      );
+
       setMessageType("error");
       return;
     }
@@ -209,23 +318,36 @@ function PropertyForm() {
     try {
       const data = new FormData();
 
-      Object.entries(formData).forEach(([key, value]) => {
-        if (
-          (key === "bedrooms" || key === "bathrooms") &&
-          value === ""
-        ) {
-          return;
+      // Append property information
+      Object.entries(formData).forEach(
+        ([key, value]) => {
+          if (
+            (key === "bedrooms" ||
+              key === "bathrooms") &&
+            value === ""
+          ) {
+            return;
+          }
+
+          data.append(key, value);
         }
+      );
 
-        data.append(key, value);
-      });
+      // Append confirmed coordinates
+      data.append(
+        "coordinates",
+        JSON.stringify({
+          latitude: Number(coordinates.latitude),
+          longitude: Number(coordinates.longitude),
+        })
+      );
 
-      // Append newly selected images
+      // Append new property images
       images.forEach((image) => {
         data.append("images", image);
       });
 
-      // Tell backend which existing images to remove
+      // Append removed image IDs
       if (removedImageIds.length > 0) {
         data.append(
           "removeImagePublicIds",
@@ -233,36 +355,62 @@ function PropertyForm() {
         );
       }
 
+      // Append Lalpurja if uploaded or replaced
+      if (lalpurja) {
+        data.append("lalpurja", lalpurja);
+      }
+
       if (isEditMode) {
-        // Update the existing property
-        await api.patch(`/api/properties/${id}`, data);
+        await api.patch(
+          `/api/properties/${id}`,
+          data
+        );
 
         setMessage(
           "Property updated successfully! It is now pending admin review."
         );
+
       } else {
-        // Create a new property
-        data.append("lalpurja", lalpurja);
+        await api.post(
+          "/api/properties",
+          data
+        );
 
-        await api.post("/api/properties", data);
+        setMessage(
+          "Property submitted successfully!"
+        );
 
-        setMessage("Property submitted successfully!");
-
+        // Reset form after successful creation
         setFormData(INITIAL_FORM_DATA);
+
+        setCoordinates(DEFAULT_COORDINATES);
+        setCoordinatesConfirmed(false);
+
         setImages([]);
+        setExistingImages([]);
+        setRemovedImageIds([]);
+
         setLalpurja(null);
+        setExistingLalpurja(null);
       }
 
       setMessageType("success");
+
     } catch (error) {
-      console.error("Property Submission Error:", error);
+      console.error(
+        "Property Submission Error:",
+        error
+      );
 
       setMessage(
         error.response?.data?.message ||
-          `Failed to ${isEditMode ? "update" : "submit"} property. Please try again.`
+          `Failed to ${
+            isEditMode ? "update" : "submit"
+          } property. Please try again.`
       );
 
       setMessageType("error");
+
     } finally {
       setLoading(false);
     }
@@ -277,7 +425,9 @@ function PropertyForm() {
       <div className="property-form-container">
 
         <h2>
-          {isEditMode ? "Update Property" : "Add New Property"}
+          {isEditMode
+            ? "Update Property"
+            : "Add New Property"}
         </h2>
 
         <p>
@@ -291,14 +441,20 @@ function PropertyForm() {
           {message && (
             <p
               className={`form-message form-message-${messageType}`}
-              role={messageType === "error" ? "alert" : "status"}
+              role={
+                messageType === "error"
+                  ? "alert"
+                  : "status"
+              }
             >
               {message}
             </p>
           )}
 
+          {/* Property title */}
           <div className="form-group">
             <label>Property Title</label>
+
             <input
               type="text"
               name="title"
@@ -309,8 +465,10 @@ function PropertyForm() {
             />
           </div>
 
+          {/* Description */}
           <div className="form-group">
             <label>Description</label>
+
             <textarea
               name="description"
               value={formData.description}
@@ -320,9 +478,12 @@ function PropertyForm() {
             />
           </div>
 
+          {/* Property and listing type */}
           <div className="form-row">
+
             <div className="form-group">
               <label>Property Type</label>
+
               <select
                 name="propertyType"
                 value={formData.propertyType}
@@ -337,6 +498,7 @@ function PropertyForm() {
 
             <div className="form-group">
               <label>Listing Type</label>
+
               <select
                 name="listingType"
                 value={formData.listingType}
@@ -346,10 +508,13 @@ function PropertyForm() {
                 <option value="rent">For Rent</option>
               </select>
             </div>
+
           </div>
 
+          {/* Price */}
           <div className="form-group">
             <label>Price (NPR)</label>
+
             <input
               type="number"
               name="price"
@@ -361,21 +526,68 @@ function PropertyForm() {
             />
           </div>
 
+          {/* Location text */}
           <div className="form-group">
-            <label>Location</label>
+            <label>Property Address</label>
+
             <input
               type="text"
               name="location"
               value={formData.location}
               onChange={handleChange}
-              placeholder="Enter property location"
+              placeholder="Enter property address"
               required
             />
           </div>
 
+          {/* Mapbox Location Picker */}
+          <div className="form-group">
+
+            <label>
+              Select Exact Property Location
+            </label>
+
+            <p>
+              Search for your property location,
+              then adjust the marker to its exact
+              position on the map.
+            </p>
+
+            <LocationPicker
+              value={coordinates}
+              onChange={handleCoordinatesChange}
+              onConfirmChange={handleLocationConfirmation}
+            />
+
+            <div className="location-confirmation">
+
+              {coordinatesConfirmed ? (
+                <p className="form-message form-message-success">
+                  Location confirmed successfully.
+                </p>
+              ) : (
+                <p className="form-message form-message-error">
+                  Please click the map or drag the marker
+                  to confirm the exact property location.
+                </p>
+              )}
+
+            </div>
+
+            <small>
+              Latitude: {coordinates.latitude}
+              {" | "}
+              Longitude: {coordinates.longitude}
+            </small>
+
+          </div>
+
+          {/* Area */}
           <div className="form-row">
+
             <div className="form-group">
               <label>Area</label>
+
               <input
                 type="number"
                 name="area"
@@ -389,6 +601,7 @@ function PropertyForm() {
 
             <div className="form-group">
               <label>Area Unit</label>
+
               <select
                 name="areaUnit"
                 value={formData.areaUnit}
@@ -402,11 +615,15 @@ function PropertyForm() {
                 <option value="katha">Katha</option>
               </select>
             </div>
+
           </div>
 
+          {/* Bedrooms and bathrooms */}
           <div className="form-row">
+
             <div className="form-group">
               <label>Bedrooms</label>
+
               <input
                 type="number"
                 name="bedrooms"
@@ -418,6 +635,7 @@ function PropertyForm() {
 
             <div className="form-group">
               <label>Bathrooms</label>
+
               <input
                 type="number"
                 name="bathrooms"
@@ -426,35 +644,43 @@ function PropertyForm() {
                 min="0"
               />
             </div>
+
           </div>
 
+          {/* Property images */}
           <div className="form-group">
+
             <label>Property Images</label>
 
-            {isEditMode && existingImages.length > 0 && (
-              <div>
-                <p>Current images:</p>
+            {isEditMode &&
+              existingImages.length > 0 && (
+                <div>
+                  <p>Current images:</p>
 
-                {existingImages.map((image) => (
-                  <div key={image.publicId}>
-                    <img
-                      src={image.imageUrl}
-                      alt="Existing property"
-                      width="120"
-                    />
+                  {existingImages.map((image) => (
+                    <div key={image.publicId}>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleRemoveExistingImage(image.publicId)
-                      }
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+                      <img
+                        src={image.imageUrl}
+                        alt="Existing property"
+                        width="120"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRemoveExistingImage(
+                            image.publicId
+                          )
+                        }
+                      >
+                        Remove
+                      </button>
+
+                    </div>
+                  ))}
+                </div>
+              )}
 
             <input
               type="file"
@@ -469,55 +695,78 @@ function PropertyForm() {
 
             {images.map((image, index) => (
               <div key={`${image.name}-${index}`}>
+
                 <span>{image.name}</span>
 
                 <button
                   type="button"
-                  onClick={() => handleRemoveNewImage(index)}
+                  onClick={() =>
+                    handleRemoveNewImage(index)
+                  }
                 >
                   Remove
                 </button>
+
               </div>
             ))}
+
           </div>
 
+          {/* Lalpurja */}
           <div className="form-group">
-            <label>Land Ownership Certificate (Lalpurja)</label>
+
+            <label>
+              Land Ownership Certificate (Lalpurja)
+            </label>
 
             {isEditMode && existingLalpurja && (
               <p>
                 Existing Lalpurja document is saved.
-                It will remain unchanged unless you update it through
-                a separately supported backend operation.
+                Upload a new document only if you
+                want to replace it.
               </p>
             )}
 
-            {!isEditMode && (
-              <>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,application/pdf"
-                  onChange={handleLalpurjaChange}
-                  required
-                />
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={handleLalpurjaChange}
+              required={!isEditMode && !lalpurja}
+            />
 
-                <small>
-                  Upload an image or PDF (maximum 5 MB).
-                </small>
-              </>
+            {lalpurja && (
+              <p>
+                Selected document: {lalpurja.name}
+              </p>
             )}
+
+            <small>
+              Upload an image or PDF (maximum 5 MB).
+            </small>
+
           </div>
 
-          <button type="submit" disabled={loading}>
+          {/* Submit */}
+          <button
+            type="submit"
+            disabled={loading}
+          >
             {loading
-              ? isEditMode ? "Saving Changes..." : "Submitting..."
-              : isEditMode ? "Save Changes" : "Submit Property"}
+              ? isEditMode
+                ? "Saving Changes..."
+                : "Submitting..."
+              : isEditMode
+                ? "Save Changes"
+                : "Submit Property"}
           </button>
 
+          {/* Cancel */}
           {isEditMode && (
             <button
               type="button"
-              onClick={() => navigate("/seller-dashboard")}
+              onClick={() =>
+                navigate("/seller-dashboard")
+              }
               disabled={loading}
             >
               Cancel

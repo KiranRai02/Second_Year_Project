@@ -6,16 +6,94 @@ const {
   uploadToCloudinary,
   uploadDocumentToCloudinary,
   deleteFromCloudinary,
+  generatePrivateDocumentUrl,
 } = require("../utils/cloudinaryUpload");
 
 const CloudinaryCleanup = require("../models/CloudinaryCleanup");
 
+// HELPER: Parse and validate property coordinates
+
+const parseCoordinates = (input) => {
+  let coordinates = input;
+
+  if (typeof input === "string") {
+    try {
+      coordinates = JSON.parse(input);
+    } catch {
+      return null;
+    }
+  }
+
+  if (
+    !coordinates ||
+    typeof coordinates !== "object" ||
+    Array.isArray(coordinates)
+  ) {
+    return null;
+  }
+
+  const { latitude, longitude } = coordinates;
+
+  if (
+    latitude === undefined ||
+    longitude === undefined ||
+    String(latitude).trim() === "" ||
+    String(longitude).trim() === ""
+  ) {
+    return null;
+  }
+
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return null;
+  }
+
+  return {
+    latitude: lat,
+    longitude: lng,
+  };
+};
+
 // HELPER: Save failed Cloudinary deletion for retry
 
+// HELPER: Detect Cloudinary resource type
+const getCloudinaryResourceType = (publicId) => {
+  const rawFolders = [
+    "PrimeEstate/lalpurja/",
+    "PrimeEstate/seller-verification/",
+  ];
+
+  return rawFolders.some((folder) => publicId?.startsWith(folder))
+    ? "raw"
+    : "image";
+};
+
+const isAssetUsedByAnotherProperty = async (publicId, propertyId) => {
+  const query = {
+    _id: { $ne: propertyId },
+    $or: [{ "images.publicId": publicId }, { "lalpurja.publicId": publicId }],
+  };
+
+  return Boolean(await Property.exists(query));
+};
+
+// HELPER: Save failed Cloudinary deletion for retry
 const queueCloudinaryCleanup = async (image, propertyId = null, error) => {
   if (!image?.publicId) {
-    throw new Error("Invalid Cloudinary cleanup image");
+    throw new Error("Invalid Cloudinary cleanup asset");
   }
+
+  const resourceType =
+    image.resourceType || getCloudinaryResourceType(image.publicId);
 
   await CloudinaryCleanup.updateOne(
     { publicId: image.publicId },
@@ -23,8 +101,10 @@ const queueCloudinaryCleanup = async (image, propertyId = null, error) => {
       $setOnInsert: {
         publicId: image.publicId,
         imageUrl: image.imageUrl,
+        resourceType,
       },
       $set: {
+        resourceType,
         ...(propertyId && { propertyId }),
         lastError: error?.message || "Cloudinary deletion failed",
         nextAttemptAt: new Date(),
@@ -38,7 +118,12 @@ const queueCloudinaryCleanup = async (image, propertyId = null, error) => {
 
 const cleanupUploadedAssets = async (assets) => {
   const results = await Promise.allSettled(
-    assets.map((asset) => deleteFromCloudinary(asset.publicId)),
+    assets.map((asset) =>
+      deleteFromCloudinary(
+        asset.publicId,
+        asset.resourceType || getCloudinaryResourceType(asset.publicId),
+      ),
+    ),
   );
 
   for (let i = 0; i < results.length; i++) {
@@ -79,6 +164,18 @@ const createProperty = async (req, res) => {
       bathrooms,
     } = req.body;
 
+    const coordinates =
+      req.body.coordinates !== undefined
+        ? parseCoordinates(req.body.coordinates)
+        : null;
+
+    if (req.body.coordinates !== undefined && !coordinates) {
+      return res.status(400).json({
+        message: "Invalid property coordinates",
+        success: false,
+      });
+    }
+
     const files = req.files?.images || [];
     const lalpurjaFile = req.files?.lalpurja?.[0];
 
@@ -89,8 +186,11 @@ const createProperty = async (req, res) => {
       });
     }
 
-    // Upload Lalpurja
-    uploadedLalpurja = await uploadDocumentToCloudinary(lalpurjaFile.buffer);
+    // Upload Lalpurja with original filename
+    uploadedLalpurja = await uploadDocumentToCloudinary(
+      lalpurjaFile.buffer,
+      lalpurjaFile.originalname,
+    );
 
     // Upload property images
     const uploadResults = await Promise.allSettled(
@@ -117,6 +217,7 @@ const createProperty = async (req, res) => {
       listingType,
       price,
       location,
+      coordinates: coordinates || undefined,
       area,
       areaUnit,
       bedrooms,
@@ -140,7 +241,6 @@ const createProperty = async (req, res) => {
   } catch (err) {
     console.error("Create Property Error:", err);
 
-    // Never delete assets after property has been saved
     if (!propertySaved) {
       const assetsToClean = [
         ...uploadedImages,
@@ -339,6 +439,7 @@ const getAllProperties = async (req, res) => {
     const totalProperties = await Property.countDocuments(filter);
 
     const properties = await Property.find(filter)
+      .select("-lalpurja")
       .populate("seller", "name email")
       .sort(sortOption)
       .skip(skip)
@@ -379,7 +480,9 @@ const getPropertyById = async (req, res) => {
       _id: id,
       status: "available",
       $or: [{ deletionState: "active" }, { deletionState: { $exists: false } }],
-    }).populate("seller", "name email");
+    })
+      .select("-lalpurja")
+      .populate("seller", "name email");
 
     if (!property) {
       return res.status(404).json({
@@ -404,11 +507,16 @@ const getPropertyById = async (req, res) => {
 
 // SELLER: GET MY PROPERTIES
 
+// SELLER: GET MY PROPERTIES
+
 const getMyProperties = async (req, res) => {
   try {
     const properties = await Property.find({
       seller: req.user._id,
-    }).sort({ createdAt: -1 });
+      $or: [{ deletionState: "active" }, { deletionState: { $exists: false } }],
+    })
+      .select("-lalpurja -cleanupImages")
+      .sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,
@@ -425,7 +533,50 @@ const getMyProperties = async (req, res) => {
   }
 };
 
+// SELLER: GET OWN PROPERTY BY ID
+
+// SELLER: GET OWN PROPERTY BY ID
+
+const getMyPropertyById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        message: "Invalid Property ID",
+        success: false,
+      });
+    }
+
+    const property = await Property.findOne({
+      _id: id,
+      seller: req.user._id,
+      $or: [{ deletionState: "active" }, { deletionState: { $exists: false } }],
+    }).select("-lalpurja -cleanupImages");
+
+    if (!property) {
+      return res.status(404).json({
+        message: "Property Not Found",
+        success: false,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      property,
+    });
+  } catch (err) {
+    console.error("Get My Property Error:", err);
+
+    return res.status(500).json({
+      message: "Internal Server Error",
+      success: false,
+    });
+  }
+};
+
 // SELLER: UPDATE PROPERTY
+
 const updateProperty = async (req, res) => {
   let uploadedImages = [];
   let uploadedLalpurja = null;
@@ -508,6 +659,21 @@ const updateProperty = async (req, res) => {
       }
     }
 
+    // Update property map coordinates
+    if (req.body.coordinates !== undefined) {
+      const coordinates = parseCoordinates(req.body.coordinates);
+
+      if (!coordinates) {
+        return res.status(400).json({
+          message: "Invalid property coordinates",
+          success: false,
+        });
+      }
+
+      property.coordinates = coordinates;
+      hasUpdates = true;
+    }
+
     // Validate images selected for removal
     let removeImagePublicIds = [];
 
@@ -564,7 +730,10 @@ const updateProperty = async (req, res) => {
     const lalpurjaFile = req.files?.lalpurja?.[0];
 
     if (lalpurjaFile) {
-      uploadedLalpurja = await uploadDocumentToCloudinary(lalpurjaFile.buffer);
+      uploadedLalpurja = await uploadDocumentToCloudinary(
+        lalpurjaFile.buffer,
+        lalpurjaFile.originalname,
+      );
 
       if (property.lalpurja?.publicId) {
         oldAssets.push({
@@ -619,10 +788,13 @@ const updateProperty = async (req, res) => {
     await property.save();
     propertySaved = true;
 
-    // Old assets are no longer referenced by the property.
-    // Attempt to delete them from Cloudinary.
     const deletionResults = await Promise.allSettled(
-      oldAssets.map((asset) => deleteFromCloudinary(asset.publicId)),
+      oldAssets.map((asset) =>
+        deleteFromCloudinary(
+          asset.publicId,
+          asset.resourceType || getCloudinaryResourceType(asset.publicId),
+        ),
+      ),
     );
 
     const successfullyDeletedIds = [];
@@ -831,6 +1003,7 @@ const deleteProperty = async (req, res) => {
       ...existingCleanupRecords.map((record) => ({
         imageUrl: record.imageUrl,
         publicId: record.publicId,
+        resourceType: record.resourceType,
       })),
     ];
 
@@ -845,7 +1018,12 @@ const deleteProperty = async (req, res) => {
 
     // Attempt Cloudinary deletion
     const results = await Promise.allSettled(
-      uniqueAssets.map((asset) => deleteFromCloudinary(asset.publicId)),
+      uniqueAssets.map((asset) =>
+        deleteFromCloudinary(
+          asset.publicId,
+          asset.resourceType || getCloudinaryResourceType(asset.publicId),
+        ),
+      ),
     );
 
     const successfulIds = [];
@@ -862,10 +1040,10 @@ const deleteProperty = async (req, res) => {
       }
     }
 
-    if (successfullyDeletedIds.length > 0) {
+    if (successfulIds.length > 0) {
       try {
         await CloudinaryCleanup.deleteMany({
-          publicId: { $in: successfullyDeletedIds },
+          publicId: { $in: successfulIds },
         });
       } catch (cleanupRecordError) {
         console.error(
@@ -897,7 +1075,6 @@ const deleteProperty = async (req, res) => {
       property.deletionPending = true;
       property.deletionState = "cleanup_pending";
 
-      // Keep fallback copies if cleanup records could not be saved
       property.cleanupImages = cleanupSaveFailed
         ? failedAssets.map((item) => ({
             imageUrl: item.asset.imageUrl,
@@ -908,10 +1085,11 @@ const deleteProperty = async (req, res) => {
 
       await property.save();
 
-      return res.status(500).json({
+      return res.status(200).json({
         message:
-          "Some assets could not be deleted. Property was retained for cleanup retry.",
-        success: false,
+          "Property removed successfully. Some images are pending background cleanup.",
+        success: true,
+        cleanupPending: true,
         failedDeletions: failedAssets.length,
         cleanupRecordsSaved: !cleanupSaveFailed,
       });
@@ -944,7 +1122,6 @@ const deleteProperty = async (req, res) => {
       success: false,
     });
   } finally {
-    // IMPORTANT:
     // Do not release cleanup_pending.
     // Only release a lock that is still in deleting state.
     if (lockedPropertyId) {
@@ -1080,6 +1257,53 @@ const rejectProperty = async (req, res) => {
   }
 };
 
+// ADMIN: GET ONE PENDING PROPERTY FOR REVIEW
+// ADMIN: GET ONE PENDING PROPERTY FOR REVIEW
+
+const getPendingPropertyById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        message: "Invalid Property ID",
+        success: false,
+      });
+    }
+
+    const property = await Property.findOne({
+      _id: id,
+      status: "pending",
+      $or: [{ deletionState: "active" }, { deletionState: { $exists: false } }],
+    })
+      .select("-lalpurja -cleanupImages")
+      .populate("seller", "name email");
+
+    if (!property) {
+      return res.status(404).json({
+        message: "Pending property not found",
+        success: false,
+      });
+    }
+
+    const propertyData = property.toObject();
+
+    propertyData.hasLalpurja = Boolean(property.lalpurja?.publicId);
+
+    return res.status(200).json({
+      success: true,
+      property: propertyData,
+    });
+  } catch (err) {
+    console.error("Get Pending Property Details Error:", err);
+
+    return res.status(500).json({
+      message: "Internal Server Error",
+      success: false,
+    });
+  }
+};
+
 // ADMIN: GET PENDING PROPERTIES
 
 const getPendingProperties = async (req, res) => {
@@ -1108,22 +1332,109 @@ const getPendingProperties = async (req, res) => {
 
 // ADMIN: GET ALL PROPERTIES
 
+// ADMIN: GET ALL PROPERTIES
+
 const getAllPropertiesForAdmin = async (req, res) => {
   try {
     const properties = await Property.find()
+      .select("-lalpurja -cleanupImages")
       .populate("seller", "name email")
       .sort({ createdAt: -1 });
 
+    const propertiesWithDocumentStatus = properties.map((property) => {
+      const propertyData = property.toObject();
+
+      propertyData.hasLalpurja = Boolean(property.lalpurja?.publicId);
+
+      return propertyData;
+    });
+
     return res.status(200).json({
       success: true,
-      count: properties.length,
-      properties,
+      count: propertiesWithDocumentStatus.length,
+      properties: propertiesWithDocumentStatus,
     });
   } catch (err) {
     console.error("Admin Get All Properties Error:", err);
 
     return res.status(500).json({
       message: "Internal Server Error",
+      success: false,
+    });
+  }
+};
+
+// ADMIN: GENERATE TEMPORARY LALPURJA VIEWING URL
+
+const getPrivateLalpurjaUrl = async (req, res) => {
+  try {
+    // Defense-in-depth: only admins may access this endpoint
+    if (req.user?.role !== "admin") {
+      return res.status(403).json({
+        message: "Admin access required",
+        success: false,
+      });
+    }
+
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        message: "Invalid Property ID",
+        success: false,
+      });
+    }
+
+    // Only allow access to pending properties awaiting admin review
+    const property = await Property.findOne({
+      _id: id,
+      status: "pending",
+      $or: [{ deletionState: "active" }, { deletionState: { $exists: false } }],
+    }).select("lalpurja");
+
+    if (!property) {
+      return res.status(404).json({
+        message: "Pending property not found",
+        success: false,
+      });
+    }
+
+    if (!property.lalpurja?.publicId) {
+      return res.status(404).json({
+        message: "Lalpurja document not found",
+        success: false,
+      });
+    }
+
+    const extension = property.lalpurja.publicId
+      .split("/")
+      .pop()
+      .split(".")
+      .pop()
+      .toLowerCase();
+
+    const allowedFormats = ["jpg", "jpeg", "png", "webp", "pdf"];
+
+    if (!allowedFormats.includes(extension)) {
+      return res.status(409).json({
+        message:
+          "This document uses an older public ID. Please re-upload the Lalpurja document.",
+        success: false,
+      });
+    }
+
+    const url = generatePrivateDocumentUrl(property.lalpurja.publicId);
+
+    return res.status(200).json({
+      success: true,
+      url,
+      expiresInSeconds: 300,
+    });
+  } catch (err) {
+    console.error("Generate Lalpurja URL Error:", err);
+
+    return res.status(500).json({
+      message: "Unable to generate document viewing link",
       success: false,
     });
   }
@@ -1136,10 +1447,13 @@ module.exports = {
   getAllProperties,
   getPropertyById,
   getMyProperties,
+  getMyPropertyById,
   updateProperty,
   deleteProperty,
   approveProperty,
   rejectProperty,
   getPendingProperties,
   getAllPropertiesForAdmin,
+  getPendingPropertyById,
+  getPrivateLalpurjaUrl,
 };

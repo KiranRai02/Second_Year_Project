@@ -1,3 +1,4 @@
+
 const cron = require("node-cron");
 const Property = require("../models/Property");
 const CloudinaryCleanup = require("../models/CloudinaryCleanup");
@@ -5,8 +6,37 @@ const { deleteFromCloudinary } = require("../utils/cloudinaryUpload");
 
 let isRunning = false;
 
+// Determine the correct Cloudinary resource type
+const getResourceType = (publicId) => {
+  const rawFolders = [
+    "PrimeEstate/lalpurja/",
+    "PrimeEstate/seller-verification/",
+  ];
+
+  return rawFolders.some((folder) => publicId?.startsWith(folder))
+    ? "raw"
+    : "image";
+};
+
+// Check whether another property still uses this asset
+const isAssetUsedByAnotherProperty = async (publicId, propertyId) => {
+  const query = {
+    $or: [
+      { "images.publicId": publicId },
+      { "lalpurja.publicId": publicId },
+    ],
+  };
+
+  // Ignore the property that originally queued this cleanup.
+  // Its assets may legitimately be deleted during permanent deletion.
+  if (propertyId) {
+    query._id = { $ne: propertyId };
+  }
+
+  return Boolean(await Property.exists(query));
+};
+
 const startCloudinaryCleanupCron = () => {
-  // Run every minute
   cron.schedule("* * * * *", async () => {
     if (isRunning) return;
 
@@ -15,7 +45,7 @@ const startCloudinaryCleanupCron = () => {
     try {
       console.log("Starting Cloudinary cleanup...");
 
-      // STEP 1: Migrate legacy property cleanup images
+      // STEP 1: Migrate legacy property cleanup assets
       const propertiesWithLegacyImages = await Property.find({
         "cleanupImages.0": { $exists: true },
         deletionState: { $nin: ["updating", "deleting"] },
@@ -24,14 +54,15 @@ const startCloudinaryCleanupCron = () => {
       for (const property of propertiesWithLegacyImages) {
         const migratedIds = [];
 
-        for (const image of property.cleanupImages) {
+        for (const asset of property.cleanupImages) {
           try {
             await CloudinaryCleanup.updateOne(
-              { publicId: image.publicId },
+              { publicId: asset.publicId },
               {
                 $setOnInsert: {
-                  publicId: image.publicId,
-                  imageUrl: image.imageUrl,
+                  publicId: asset.publicId,
+                  imageUrl: asset.imageUrl,
+                  resourceType: getResourceType(asset.publicId),
                 },
                 $set: {
                   propertyId: property._id,
@@ -40,16 +71,16 @@ const startCloudinaryCleanupCron = () => {
               { upsert: true },
             );
 
-            migratedIds.push(image.publicId);
+            migratedIds.push(asset.publicId);
           } catch (error) {
             console.error(
-              `Failed to migrate cleanup image ${image.publicId}:`,
+              `Failed to migrate cleanup asset ${asset.publicId}:`,
               error.message,
             );
           }
         }
 
-        // Remove only successfully migrated images
+        // Remove only successfully migrated assets
         if (migratedIds.length > 0) {
           await Property.updateOne(
             {
@@ -72,32 +103,143 @@ const startCloudinaryCleanupCron = () => {
         }
       }
 
-      // STEP 2: Find cleanup records ready for retry
+      // STEP 2: Correct legacy Lalpurja cleanup records
+      const legacyLalpurjaResult = await CloudinaryCleanup.updateMany(
+        {
+          publicId: /^PrimeEstate\/lalpurja\//,
+          resourceType: { $ne: "raw" },
+        },
+        {
+          $set: {
+            resourceType: "raw",
+          },
+        },
+      );
+
+      if (legacyLalpurjaResult.modifiedCount > 0) {
+        console.log(
+          `Corrected ${legacyLalpurjaResult.modifiedCount} Lalpurja cleanup records.`,
+        );
+      }
+
+      // STEP 2B: Correct legacy seller verification cleanup records
+      const legacyVerificationResult = await CloudinaryCleanup.updateMany(
+        {
+          publicId: /^PrimeEstate\/seller-verification\//,
+          resourceType: { $ne: "raw" },
+        },
+        {
+          $set: {
+            resourceType: "raw",
+          },
+        },
+      );
+
+      if (legacyVerificationResult.modifiedCount > 0) {
+        console.log(
+          `Corrected ${legacyVerificationResult.modifiedCount} seller verification cleanup records.`,
+        );
+      }
+
+      // STEP 3: Recover stale processing records
+      const staleProcessingTime = new Date(
+        Date.now() - 15 * 60 * 1000,
+      );
+
+      const recoveryResult = await CloudinaryCleanup.updateMany(
+        {
+          status: "processing",
+          updatedAt: { $lte: staleProcessingTime },
+        },
+        {
+          $set: {
+            status: "pending",
+            nextAttemptAt: new Date(),
+            lastError:
+              "Recovered stale processing record after server interruption.",
+          },
+        },
+      );
+
+      if (recoveryResult.modifiedCount > 0) {
+        console.log(
+          `Recovered ${recoveryResult.modifiedCount} stale Cloudinary cleanup records.`,
+        );
+      }
+
+      // STEP 4: Find cleanup records ready for retry
       const cleanupRecords = await CloudinaryCleanup.find({
         status: "pending",
         nextAttemptAt: { $lte: new Date() },
       });
 
       for (const record of cleanupRecords) {
+        // Claim the record before processing
+        const claimedRecord = await CloudinaryCleanup.findOneAndUpdate(
+          {
+            _id: record._id,
+            status: "pending",
+            nextAttemptAt: { $lte: new Date() },
+          },
+          {
+            $set: {
+              status: "processing",
+            },
+          },
+          {
+            returnDocument: "after",
+          },
+        );
+
+        if (!claimedRecord) continue;
+
         try {
-          await deleteFromCloudinary(record.publicId);
+          // Determine the correct Cloudinary resource type
+          const resourceType =
+            claimedRecord.resourceType ||
+            getResourceType(claimedRecord.publicId);
+
+          // STEP 4A: Protect assets still used by another property
+          const assetStillInUse = await isAssetUsedByAnotherProperty(
+            claimedRecord.publicId,
+            claimedRecord.propertyId,
+          );
+
+          if (assetStillInUse) {
+            await CloudinaryCleanup.deleteOne({
+              _id: claimedRecord._id,
+              status: "processing",
+            });
+
+            console.warn(
+              `Skipped Cloudinary deletion because another property still uses: ${claimedRecord.publicId}`,
+            );
+
+            continue;
+          }
+
+          // STEP 4B: Delete the Cloudinary asset
+          await deleteFromCloudinary(
+            claimedRecord.publicId,
+            resourceType,
+          );
 
           await CloudinaryCleanup.deleteOne({
-            _id: record._id,
+            _id: claimedRecord._id,
+            status: "processing",
           });
 
           console.log(
-            `Successfully cleaned up Cloudinary image: ${record.publicId}`,
+            `Successfully cleaned up Cloudinary ${resourceType}: ${claimedRecord.publicId}`,
           );
         } catch (error) {
-          const attempts = (record.attempts || 0) + 1;
+          const attempts = (claimedRecord.attempts || 0) + 1;
 
-          // STEP 3: Stop after 10 failed attempts
           if (attempts >= 10) {
             await CloudinaryCleanup.updateOne(
               {
-                _id: record._id,
-                status: "pending",
+                _id: claimedRecord._id,
+                status: "processing",
               },
               {
                 $set: {
@@ -109,34 +251,39 @@ const startCloudinaryCleanupCron = () => {
             );
 
             console.error(
-              `Cloudinary cleanup reached 10 failed attempts. Manual review required for ${record.publicId}.`,
+              `Cloudinary cleanup reached 10 failed attempts. Manual review required for ${claimedRecord.publicId}.`,
             );
           } else {
-            // Exponential backoff: 1, 2, 4, 8, 16, 32, 60...
-            const retryDelay = Math.min(2 ** (attempts - 1), 60);
+            const retryDelay = Math.min(
+              2 ** (attempts - 1),
+              60,
+            );
 
             await CloudinaryCleanup.updateOne(
               {
-                _id: record._id,
-                status: "pending",
+                _id: claimedRecord._id,
+                status: "processing",
               },
               {
                 $set: {
                   attempts,
                   lastError: error.message,
-                  nextAttemptAt: new Date(Date.now() + retryDelay * 60 * 1000),
+                  status: "pending",
+                  nextAttemptAt: new Date(
+                    Date.now() + retryDelay * 60 * 1000,
+                  ),
                 },
               },
             );
 
             console.error(
-              `Cloudinary cleanup failed for ${record.publicId}. Retry scheduled in ${retryDelay} minutes.`,
+              `Cloudinary cleanup failed for ${claimedRecord.publicId}. Retry scheduled in ${retryDelay} minutes.`,
             );
           }
         }
       }
 
-      // STEP 4: Find properties waiting for deletion
+      // STEP 5: Find properties waiting for deletion
       const propertiesPendingDeletion = await Property.find({
         deletionPending: true,
         $or: [
@@ -146,7 +293,7 @@ const startCloudinaryCleanupCron = () => {
       });
 
       for (const property of propertiesPendingDeletion) {
-        // Never delete a property with remaining legacy images
+        // Never delete a property with remaining legacy cleanup assets
         if (property.cleanupImages?.length > 0) {
           continue;
         }
@@ -161,7 +308,7 @@ const startCloudinaryCleanupCron = () => {
           continue;
         }
 
-        // STEP 5: Permanently delete the property
+        // STEP 6: Permanently delete the property
         const deletionResult = await Property.deleteOne({
           _id: property._id,
           deletionPending: true,
@@ -183,7 +330,7 @@ const startCloudinaryCleanupCron = () => {
 
         if (deletionResult.deletedCount === 1) {
           console.log(
-            `Property ${property._id} permanently deleted after image cleanup.`,
+            `Property ${property._id} permanently deleted after asset cleanup.`,
           );
         } else {
           console.log(

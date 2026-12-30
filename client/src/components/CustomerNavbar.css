@@ -1,75 +1,146 @@
+/* =================================
+   CUSTOMER NAVBAR
+================================= */
 
-/* Main Navbar */
 .customer-navbar {
   width: 100%;
   min-height: 75px;
   padding: 0 6%;
-  background-color: #ffffff;
+  background: #172b4d;
   display: flex;
   justify-content: space-between;
   align-items: center;
   box-sizing: border-box;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12);
   position: sticky;
   top: 0;
   z-index: 1000;
 }
 
-/* Logo */
-.navbar-logo {
-  color: #1b4332;
-  font-size: 25px;
-  font-weight: 700;
-  text-decoration: none;
+/* =================================
+   LOGO
+================================= */
+.customer-navbar .navbar-logo {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start;
+  gap: 8px;
   white-space: nowrap;
+  width: auto;
+  flex-shrink: 0;
+  color: #ffffff !important;
+  text-decoration: none;
 }
 
-/* Navigation Links */
+.customer-navbar .navbar-logo img {
+  width: 38px !important;
+  height: 38px !important;
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+  border-radius: 50%;
+}
+
+.customer-navbar .navbar-logo span {
+  display: inline-block !important;
+  width: auto !important;
+  white-space: nowrap;
+  color: #ffffff !important;
+  font-size: 22px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+/* =================================
+   NAVIGATION LINKS
+================================= */
+
 .navbar-links {
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 30px;
 }
 
 .navbar-links a {
-  color: #333333;
+  position: relative;
+  color: #ffffff !important;
   text-decoration: none;
-  font-size: 15px;
-  font-weight: 600;
-  transition: color 0.2s ease;
+  font-size: 16px;
+  font-weight: 700;
+  opacity: 1;
+  transition: color 0.3s ease;
 }
 
 .navbar-links a:hover,
 .navbar-links a.active {
-  color: #1b4332;
+  color: #ffffff !important;
 }
 
-/* Navbar Toggle Button */
+/* Gold underline for active link */
+
+.navbar-links a.active::after {
+  content: "";
+  position: absolute;
+  bottom: -9px;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: #c49a45;
+  border-radius: 2px;
+}
+
+/* =================================
+   NAVBAR TOGGLE BUTTON
+================================= */
+
 .navbar-toggle {
   display: none;
   background: none;
   border: none;
   font-size: 27px;
-  color: #1b4332;
+  color: #ffffff;
   cursor: pointer;
 }
 
-/* Logout Button */
+/* =================================
+   LOGOUT BUTTON
+================================= */
+
 .navbar-links button {
-  background-color: #1b4332;
-  color: #ffffff;
+  background: #c49a45;
+  color: #172b4d;
   border: none;
-  padding: 10px 18px;
-  border-radius: 5px;
+  padding: 11px 21px;
+  border-radius: 6px;
   cursor: pointer;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
+  transition: all 0.3s ease;
 }
 
 .navbar-links button:hover {
-  background-color: #245a43;
+  background: #e4bd70;
+  transform: translateY(-2px);
 }
 
-/* Responsive Navbar */
+/* =================================
+   RESPONSIVE NAVBAR
+================================= */
+
+@media (max-width: 900px) {
+  .customer-navbar {
+    padding: 0 4%;
+  }
+
+  .navbar-links {
+    gap: 18px;
+  }
+
+  .navbar-links a {
+    font-size: 13px;
+  }
+}
+
 @media (max-width: 768px) {
   .customer-navbar {
     padding: 0 20px;
@@ -90,16 +161,36 @@
     top: 68px;
     left: 0;
     width: 100%;
-    padding: 20px;
-    background-color: #ffffff;
+    padding: 25px 22px;
+    background: #172b4d;
     box-sizing: border-box;
     flex-direction: column;
     align-items: flex-start;
-    gap: 20px;
-    box-shadow: 0 5px 10px rgba(0, 0, 0, 0.08);
+    gap: 24px;
+    box-shadow: 0 8px 15px rgba(0, 0, 0, 0.15);
   }
 
   .navbar-links.active {
     display: flex;
+  }
+
+  .navbar-links a {
+    color: #ffffff;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .navbar-links a:hover,
+  .navbar-links a.active {
+    color: #e4bd70;
+  }
+
+  .navbar-links a.active::after {
+    bottom: -5px;
+  }
+
+  .navbar-links button {
+    width: 100%;
+    padding: 12px;
   }
 }

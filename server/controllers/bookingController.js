@@ -1,9 +1,6 @@
 const Booking = require("../models/Booking");
 const Property = require("../models/Property");
-const {
-  generateEsewaSignature,
-  verifyEsewaSignature,
-} = require("../utils/esewa");
+const {generateEsewaSignature,verifyEsewaSignature} = require("../utils/esewa");
 const crypto = require("crypto");
 const mongoose = require("mongoose");
 
@@ -688,6 +685,66 @@ const getMyBookings = async (req, res) => {
   }
 };
 
+
+// Get property details associated with a customer's booking
+const getBookedPropertyDetails = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    // Validate booking ID
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID",
+      });
+    }
+
+    // Find booking belonging to the logged-in customer
+    const booking = await Booking.findOne({
+      _id: bookingId,
+      customer: req.user._id,
+    }).populate({
+      path: "property",
+      select:
+        "title description propertyType listingType price location area areaUnit bedrooms bathrooms images",
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found",
+      });
+    }
+
+    // Property may have been deleted
+    if (!booking.property) {
+      return res.status(404).json({
+        success: false,
+        message: "The property associated with this booking is no longer available.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      property: booking.property,
+      booking: {
+        _id: booking._id,
+        bookingStatus: booking.bookingStatus,
+        paymentStatus: booking.paymentStatus,
+        createdAt: booking.createdAt,
+      },
+    });
+  } catch (err) {
+    console.error("Get Booked Property Details Error:", err);
+
+    return res.status(500).json({
+      success: false,
+      message: "Server error while fetching booked property details",
+    });
+  }
+};
+
+
 //admin get all the bookings
 const getAllBookings = async (req, res) => {
   try {
@@ -953,6 +1010,7 @@ module.exports = {
   handleEsewaFailure,
   getMyBookings,
   getAllBookings,
+  getBookedPropertyDetails,
   updateAdminBookingStatus,
   getLatePaymentBookings,
   resolveLatePayment,

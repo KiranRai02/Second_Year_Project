@@ -1,34 +1,64 @@
-const mongoose = require('mongoose');
+
+const mongoose = require("mongoose");
 
 const Schema = mongoose.Schema;
 
-//creating the schema which is structure of database
-const UserSchema = new Schema({
+const UserSchema = new Schema(
+  {
     name: {
-        type: String,
-        required: true,
+      type: String,
+      required: true,
+      trim: true,
     },
-    email:{
-        type: String,
-        required: true,
-        unique: true
-    },
-    password:{
-        type: String,
-        required: true,
-    },
-    role:{
-        type: String,
-        //restrict a field 
-        enum: ["customer", "seller", "admin"],
-        default: "customer",
-    }
-},
-    {timestamps: true}
-)
 
-// creates the users model 
-const UserModel = mongoose.model('users', UserSchema);
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+    },
 
-//helps to reuse by other files 
-module.exports= UserModel;
+    password: {
+      type: String,
+      required: true,
+    },
+
+    phone: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    profileImage: {
+      type: String,
+      default: "",
+    },
+
+    profileImagePublicId: {
+      type: String,
+      default: "",
+    },
+
+    resetPasswordToken: {
+      type: String,
+      default: null,
+    },
+
+    resetPasswordExpires: {
+      type: Date,
+      default: null,
+    },
+
+    role: {
+      type: String,
+      enum: ["customer", "seller", "admin"],
+      default: "customer",
+    },
+  },
+  { timestamps: true },
+);
+
+const UserModel = mongoose.model("users", UserSchema);
+
+module.exports = UserModel;

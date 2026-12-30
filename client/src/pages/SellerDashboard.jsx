@@ -10,6 +10,7 @@ function SellerDashboard() {
   const [properties, setProperties] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [deleteMessage, setDeleteMessage] = useState("");
   const [deletingId, setDeletingId] = useState(null);
 
   useEffect(() => {
@@ -57,15 +58,19 @@ function SellerDashboard() {
 
     try {
       setDeletingId(propertyId);
-      setError("");
+      setDeleteMessage("");
 
       await api.delete(`/api/properties/${propertyId}`);
 
       setProperties((prevProperties) =>
         prevProperties.filter((property) => property._id !== propertyId),
       );
+
+      setDeleteMessage("Property deleted successfully.");
     } catch (error) {
-      setError(error.response?.data?.message || "Unable to delete property.");
+      setDeleteMessage(
+        error.response?.data?.message || "Unable to delete property.",
+      );
     } finally {
       setDeletingId(null);
     }
@@ -126,13 +131,15 @@ function SellerDashboard() {
 
       {error && <p className="dashboard-message">{error}</p>}
 
+      {deleteMessage && <p className="dashboard-message">{deleteMessage}</p>}
+
       {!loading && !error && properties.length === 0 && (
         <p className="dashboard-message">
           You haven't uploaded any properties yet.
         </p>
       )}
 
-      {!loading && !error && properties.length > 0 && (
+      {!loading && properties.length > 0 && (
         <div className="seller-properties">
           {properties.map((property) => (
             <div className="seller-property-card" key={property._id}>

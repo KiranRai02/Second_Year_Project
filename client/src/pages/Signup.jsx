@@ -1,17 +1,35 @@
 import { useState } from "react";
-import "./Signup.css";
-import { Link } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import api from "../api/axios";
+import logo from "../assets/logo.png";
+import "./Signup.css";
+
+// Same real property photos as the Login page (Pexels, free to use).
+// For production, download them into src/assets and import them instead.
+const px = (id, w) =>
+  `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${w}`;
+
+const HERO_IMAGE = px(1396132, 1600);
+
+const CATEGORIES = [
+  { label: "Houses", image: px(106399, 500), alt: "Two-story house with lit windows at dusk" },
+  { label: "Apartments", image: px(13458422, 500), alt: "Apartment building at golden hour" },
+  { label: "Family homes", image: px(209296, 500), alt: "Suburban family home with a large lawn" },
+];
 
 function Signup() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [password, setPassword] = useState("");
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
+
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const navigate = useNavigate();
 
   const handleSignup = async (e) => {
     e.preventDefault();
@@ -29,17 +47,16 @@ function Signup() {
 
     try {
       setLoading(true);
-      const response = await api.post("/auth/signup", {
-        name,
-        email,
-        password,
-      });
 
-      alert("Account created successfully!");
+      await api.post("/auth/signup", { name, email, password });
+
+      alert("Account created successfully! Please log in.");
+
+      navigate("/login");
     } catch (err) {
       setError(
         err.response?.data?.message ||
-          "Unable to connect to server. Please try again.",
+          "Unable to connect to the server. Please try again.",
       );
     } finally {
       setLoading(false);
@@ -48,120 +65,130 @@ function Signup() {
 
   return (
     <div className="signup-page">
-      <div className="signup-container">
-        {/* Left side - Signup form */}
-        <div className="signup-form-section">
-          <Link to="/" className="signup-logo">
-            <span>PRIME</span> ESTATE.
-          </Link>
+      {/* Left: property photo */}
+      <aside className="signup-hero">
+        <img className="signup-hero-photo" src={HERO_IMAGE} alt="" fetchPriority="high" />
 
-          <div className="signup-heading">
-            <h1>Create Account</h1>
-            <p>Join Prime Estate and find your perfect property.</p>
-          </div>
+        <Link to="/" className="signup-logo">
+          <img src={logo} alt="" />
+          <span>Prime Estate</span>
+        </Link>
 
-          <form onSubmit={handleSignup}>
-            <div className="signup-form-group">
-              <label>Full Name</label>
-              <input
-                type="text"
-                placeholder="Enter your full name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="signup-form-group">
-              <label>Email Address</label>
-              <input
-                type="email"
-                placeholder="Enter your email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="signup-form-group">
-              <label>Password</label>
-
-              <div className="signup-password-wrapper">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Create a password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  maxLength="100"
-                  required
-                />
-
-                <button
-                  type="button"
-                  className="signup-toggle-password"
-                  onClick={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-            </div>
-
-            <div className="signup-form-group">
-              <label>Confirm Password</label>
-
-              <div className="signup-password-wrapper">
-                <input
-                  type={showConfirmPassword ? "text" : "password"}
-                  placeholder="Confirm your password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  maxLength="100"
-                  required
-                />
-                <button
-                  type="button"
-                  className="signup-toggle-password"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                >
-                  {showConfirmPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-            </div>
-
-            {error && <p className="signup-error">{error}</p>}
-
-            <button type="submit" className="signup-button" disabled={loading}>
-              {loading ? "Creating Account..." : "Create Account"}
-            </button>
-          </form>
-
-          <div className="signup-login-link">
-            Already have an account?
-            <Link to="/login"> Login</Link>
-          </div>
-          <p className="signup-footer">
-            © 2026 Prime Estate. All rights reserved.
+        <div className="signup-hero-text">
+          <h2>Your next address is waiting.</h2>
+          <p>
+            Create a free account to save homes, compare properties and talk to
+            sellers directly.
           </p>
         </div>
 
-        {/* Right side - Property image */}
-        <div className="signup-image-section">
-          <div className="signup-image-overlay">
-            <h2>
-              Find a Place
-              <br />
-              You'll Love to Call Home.
-            </h2>
+        <ul className="signup-categories">
+          {CATEGORIES.map((c) => (
+            <li key={c.label}>
+              <img src={c.image} alt={c.alt} loading="lazy" />
+              <span>{c.label}</span>
+            </li>
+          ))}
+        </ul>
+      </aside>
 
-            <p>
-              Discover exceptional properties and make your dream home a reality
-              with Prime Estate.
+      {/* Right: signup form */}
+      <main className="signup-panel">
+        <div className="signup-box">
+          <h1>Create account</h1>
+          <p className="signup-subtitle">
+            It takes less than a minute to get started.
+          </p>
+
+          <form onSubmit={handleSignup}>
+            <label htmlFor="signup-name">Full name</label>
+            <input
+              id="signup-name"
+              type="text"
+              placeholder="Enter your full name"
+              autoComplete="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={100}
+              required
+            />
+
+            <label htmlFor="signup-email">Email address</label>
+            <input
+              id="signup-email"
+              type="email"
+              placeholder="you@example.com"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+
+            <label htmlFor="signup-password">Password</label>
+            <div className="signup-password-wrapper">
+              <input
+                id="signup-password"
+                type={showPassword ? "text" : "password"}
+                placeholder="At least 8 characters"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={8}
+                maxLength={100}
+                required
+              />
+              <button
+                type="button"
+                className="signup-show-password"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+
+            <label htmlFor="signup-confirm-password">Confirm password</label>
+            <div className="signup-password-wrapper">
+              <input
+                id="signup-confirm-password"
+                type={showConfirmPassword ? "text" : "password"}
+                placeholder="Re-enter your password"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                maxLength={100}
+                required
+              />
+              <button
+                type="button"
+                className="signup-show-password"
+                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                aria-label={
+                  showConfirmPassword
+                    ? "Hide confirm password"
+                    : "Show confirm password"
+                }
+              >
+                {showConfirmPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+
+            <p className="signup-error" role="alert">
+              {error}
             </p>
 
-            <span>YOUR PROPERTY, OUR PRIORITY.</span>
-          </div>
+            <button type="submit" className="signup-button" disabled={loading}>
+              {loading ? "Creating account…" : "Create account"}
+            </button>
+          </form>
+
+          <p className="signup-login-link">
+            Already have an account? <Link to="/login">Log in</Link>
+          </p>
         </div>
-      </div>
+
+        <p className="signup-footer">© 2026 Prime Estate. All rights reserved.</p>
+      </main>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+
 const router = require("express").Router();
 
 const {
@@ -5,12 +6,15 @@ const {
   getAllProperties,
   getPropertyById,
   getMyProperties,
+  getMyPropertyById,
   updateProperty,
   deleteProperty,
   approveProperty,
   rejectProperty,
   getPendingProperties,
   getAllPropertiesForAdmin,
+  getPendingPropertyById,
+  getPrivateLalpurjaUrl,
 } = require("../controllers/propertyController");
 
 const {
@@ -20,10 +24,10 @@ const {
 
 const { upload } = require("../config/multer");
 
-//anyone can view properties
+// Anyone can view available properties
 router.get("/", getAllProperties);
 
-//seller views their own property
+// Seller views their own properties
 router.get(
   "/my-properties",
   authenticateUser,
@@ -31,7 +35,22 @@ router.get(
   getMyProperties,
 );
 
-//admin view the property
+router.get(
+  "/my-properties/:id",
+  authenticateUser,
+  authorizeRoles("seller"),
+  getMyPropertyById,
+);
+
+// Admin views one pending property's complete details
+router.get(
+  "/pending/:id",
+  authenticateUser,
+  authorizeRoles("admin"),
+  getPendingPropertyById,
+);
+
+// Admin views pending properties
 router.get(
   "/pending",
   authenticateUser,
@@ -39,10 +58,18 @@ router.get(
   getPendingProperties,
 );
 
-//anyone can view property by id
+// Admin requests temporary Lalpurja viewing access
+router.get(
+  "/:id/lalpurja-url",
+  authenticateUser,
+  authorizeRoles("admin"),
+  getPrivateLalpurjaUrl,
+);
+
+// Anyone can view an available property by ID
 router.get("/:id", getPropertyById);
 
-//admin view properties (status doesn't matter)
+// Admin views all properties
 router.get(
   "/admin/all",
   authenticateUser,
@@ -50,7 +77,7 @@ router.get(
   getAllPropertiesForAdmin,
 );
 
-//only authenticated sellers can add properties
+// Only authenticated sellers can add properties
 router.post(
   "/",
   authenticateUser,
@@ -62,7 +89,7 @@ router.post(
   createProperty,
 );
 
-// only sellers can update their own properties
+// Only sellers can update their own properties
 router.patch(
   "/:id",
   authenticateUser,
@@ -74,7 +101,7 @@ router.patch(
   updateProperty,
 );
 
-//delete the property
+// Only sellers can delete their own properties
 router.delete(
   "/:id",
   authenticateUser,
@@ -82,7 +109,7 @@ router.delete(
   deleteProperty,
 );
 
-// admin approve the property before listing
+// Admin approves properties
 router.patch(
   "/:id/approve",
   authenticateUser,
@@ -90,7 +117,7 @@ router.patch(
   approveProperty,
 );
 
-//admin reject the property
+// Admin rejects properties
 router.patch(
   "/:id/reject",
   authenticateUser,

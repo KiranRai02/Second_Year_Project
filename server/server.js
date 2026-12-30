@@ -5,6 +5,7 @@ require('dotenv').config();
 require('./config/db');
 const startBookingCron = require('./cron/bookingCron');
 const startCloudinaryCleanupCron = require('./cron/cloudinaryCleanupCron');
+const profileRoutes = require("./routes/profileRoutes");
 
 const app = express();
 
@@ -28,7 +29,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/properties', propertyRoutes);
 app.use('/api/bookings', BookingRoutes);
 app.use('/api/seller-bookings', sellerBookingRoutes);
-
+app.use("/api/profile", profileRoutes);
 
 startBookingCron();
 startCloudinaryCleanupCron();
