@@ -125,7 +125,7 @@ npm install
 Create a `.env` file in the **server** directory:
 ```env
 PORT=5000
-MONGO_URI=mongodb+srv://your_username:your_password@cluster.mongodb.net/property_db?retryWrites=true&w=majority
+MONGO_URI=your_mongodb_connection_string
 JWT_SECRET=your_super_secret_jwt_key
 JWT_EXPIRE=7d
 
