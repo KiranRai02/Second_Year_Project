@@ -3,20 +3,33 @@ import { useNavigate, Link } from "react-router-dom";
 import api from "../api/axios";
 import logo from "../assets/logo.png";
 import login from "../assets/login.jpg";
+import house from "../assets/signup-house.jpg";
+import apartment from "../assets/Home.jpg";
+import familyhomes from "../assets/home-hero.jpg";
 import "./Login.css";
 
 // Real property photos from Pexels (free to use). For production, download
 // them into src/assets and import them instead of hotlinking.
-const px = (id, w) =>
-  login
-  // `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${w}`;
 
-const HERO_IMAGE = px(1396132, 1600); // modern home lit up at dusk
+
+const HERO_IMAGE = login;
 
 const CATEGORIES = [
-  { label: "Houses", image: px(106399, 500), alt: "Two-story house with lit windows at dusk" },
-  { label: "Apartments", image: px(13458422, 500), alt: "Apartment building at golden hour" },
-  { label: "Family homes", image: px(209296, 500), alt: "Suburban family home with a large lawn" },
+  {
+    label: "Houses",
+    image: login,
+    alt: "Beautiful house",
+  },
+  {
+    label: "Apartments",
+    image: familyhomes,
+    alt: "Modern apartment",
+  },
+  {
+    label: "Family homes",
+    image: apartment,
+    alt: "Family home",
+  },
 ];
 
 // Where each role goes after login
