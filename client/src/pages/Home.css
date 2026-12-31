@@ -398,6 +398,7 @@
 /* Headline: each word rises out of a mask, one after another */
 .home-word {
   display: inline-block;
+  padding-right: 0.2em;
   padding-bottom: 0.12em;
   margin-bottom: -0.12em;
   overflow: hidden;

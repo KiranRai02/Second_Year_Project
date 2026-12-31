@@ -191,7 +191,7 @@ function Home() {
           <h1 aria-label="Homes worth coming home to.">
             {HEADLINE.map((word, i) => (
               <span className="home-word" key={i} aria-hidden="true">
-                <span style={{ "--i": i }}>{word}</span>{" "}
+                <span style={{ "--i": i }}>{word}</span>
               </span>
             ))}
           </h1>
