@@ -642,7 +642,7 @@ function Profile() {
                 {selectedImage ? "Choose Another Photo" : "Change Photo"}
               </button>
 
-              <p className="pf-photo-hint">JPEG, PNG or WEBP · Maximum 5 MB</p>
+              {/* <p className="pf-photo-hint">JPEG, PNG or WEBP · Maximum 5 MB</p> */}
 
               {selectedImage && (
                 <div className="pf-photo-actions">
