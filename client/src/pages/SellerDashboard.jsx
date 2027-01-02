@@ -127,15 +127,6 @@ function SellerDashboard() {
 
   return (
     <div className="seller-dashboard">
-      <header className="sd-topbar">
-        <div className="sd-topbar-inner">
-          <p className="sd-brand">Seller Dashboard</p>
-          <div className="sd-logout">
-            <LogoutButton />
-          </div>
-        </div>
-      </header>
-
       <main className="sd-main">
         <div className="sd-header">
           <div>
@@ -157,6 +148,9 @@ function SellerDashboard() {
             >
               Manage Bookings
             </button>
+            <div className="sd-logout">
+              <LogoutButton />
+            </div>
           </div>
         </div>
 
